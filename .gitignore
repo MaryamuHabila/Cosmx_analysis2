@@ -1,0 +1,10 @@
+.DS_Store
+.Rhistory
+.RData
+.Rproj.user/
+*.RDS
+*.rds
+_freeze/
+*_files/
+*.html
+figures_*/
