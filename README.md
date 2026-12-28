@@ -5,7 +5,7 @@ Analysis of CosMx Spatial Molecular Imager (SMI) 6K-panel data from human aorta:
 **Workbook (website):** https://maryamuhabila.github.io/Cosmx_analysis2/
 
 Intern: Maryamu Habila · Supervisor: Shaun Webb · Bioinformatics Core, University of Edinburgh
-PhD supervisors: Tijana Mitic, Andrea Caporali
+PhD supervisor: Tijana Mitic, Affiliation: Andrea Caporali
 
 ## Folders
 
