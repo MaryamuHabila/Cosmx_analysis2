@@ -1,36 +1,38 @@
 ## =============================================================================
-## Combined_Control_and_AAA_Script6_DE_relaxed_smiDE_vs_without_smiDE_200counts.R
-##   AAA vs Control again, with RELAXED settings, each comparison shown twice: smiDE applied | without smiDE
-## Lives in: /Users/maryamuhabilausman/Desktop/ST_Quato/DE/Combined_Control_and_AAA/   (next to Script5)
+## Combined_Control_TAA_and_AAA_Script6_DE_smiDE_applied_and_without_smiDE_200counts.R
+##   TAA vs Control, AAA vs Control and TAA vs AAA again, with the settings below, each shown twice: smiDE applied | without smiDE
+## Lives in, and saves its results to: /Users/maryamuhabilausman/Desktop/ST_Quato/DE/Combined_200/version2/
 ## =============================================================================
-## All R code of the page Combined_Control_and_AAA_200counts_DE_relaxed_smiDE_vs_without_smiDE.qmd: run this first, then render.
-## Script5 and its results are NOT changed: everything goes to a new folder, <DE folder>/Relaxed_smiDE_vs_without_smiDE.
+## All R code of the page Combined_Control_TAA_and_AAA_200counts_DE_smiDE_applied_and_without_smiDE.qmd: run this first, then render.
+## Script5 and its results are NOT changed: its folder (old_dir) is only read (smiDE overlap ratios, sample_sheet.csv).
 ##
-## STILL PSEUDOBULK: the raw counts of all cells of one patient in one group are summed; one sample = one patient (6 AAA, 7 Control).
+## STILL PSEUDOBULK: the raw counts of all cells of one patient in one group are summed; one sample = one patient (7 Control, 6 TAA, 6 AAA).
+## THREE comparisons, log2FC = first / second:  TAA vs Control (TAA / Control), AAA vs Control (AAA / Control), TAA vs AAA (TAA / AAA)
 ##
-## WHAT IS RELAXED, compared with Script5
-##   1. cells per patient       a patient enters with >= 5 cells (page of Script5: 1, script: 20). Patients with 1-4 cells add noise,
+## SETTINGS THAT DIFFER from Script5
+##   1. cells per patient       a patient enters with >= 5 cells (Script5: 20). Patients with 1-4 cells add noise,
 ##                              not information: with only ~200-1,500 counts they are almost all zeros
 ##   2. low-expression filter   >= 3 counts in >= 3 patients (was edgeR::filterByExpr with min.count 10, whose cut-off is relative to
 ##                              the library size and so removes nearly every gene when the pseudobulks are small)
-##   3. smiDE filter            relaxed: a gene is removed only if its overlap ratio is >= 1 in BOTH conditions (was: in EITHER one, so
-##                              a gene not detected in the few AAA cells was removed even when it was clean in Control)
+##   3. smiDE filter            a gene is removed only if its overlap ratio is >= 1 in BOTH conditions compared (was: in EITHER one,
+##                              so a gene not detected in one condition was removed even when it was clean in the other)
 ##   4. one fit, three filters  DESeq2 is fitted ONCE per comparison, on all expressed genes. "smiDE applied" and "without smiDE" use
 ##                              that same fit: log2FC and p-value of a gene are identical; only the list of genes, and so padj, differ
 ##   5. a second tier           padj < 0.05 = significant (unchanged); 0.05 <= padj < 0.10 = "suggestive", always reported separately
-## NOT relaxed: the patient is the replicate, >= 3 patients on each side, Benjamini-Hochberg correction.
+## UNCHANGED: the patient is the replicate, >= 3 patients on each side, Benjamini-Hochberg correction.
 ##
 ## PART 1 same cell state (clusters a to n) | PART 2 same cell type | PART 3 patients of ONE condition split in two (null check)
 ##
 ## OUTPUT <out_dir>/
-##   1_Same_cell_state/<cluster>_<code>/   2_Same_celltype/<cell type>/
-##      volcano_side_by_side.tiff      smiDE applied (relaxed) | without smiDE, same axes
+##   1_Same_cell_state/<comparison>/<cluster>_<code>/   2_Same_celltype/<comparison>/<cell type>/
+##      <comparison> = TAA_vs_Control, AAA_vs_Control, TAA_vs_AAA
+##      volcano_side_by_side.tiff      smiDE applied | without smiDE, same axes
 ##      comparison_smiDE_vs_without.csv  the genes with padj < 0.10 in either version, and what smiDE changed
 ##      all_genes.csv (every gene, padj of every version)  samples.csv  PCA.tiff  dds.RDS  pseudobulk_raw_counts.csv
-##      smiDE_relaxed/  no_smiDE/  smiDE_strict/   significant.csv suggestive.csv table_shown.csv dotplot.tiff
+##      smiDE_applied/  no_smiDE/  smiDE_strict/   significant.csv suggestive.csv table_shown.csv dotplot.tiff
 ##   3_Within_condition/<condition>/combination_<k>/<group>/   tables only
-##   de_index.csv  DE_results_relaxed.xlsx  DE_overview_n_genes.tiff  parameters.csv  sessionInfo.txt  00_overview/
-## RUN: source("Combined_Control_and_AAA_Script6_DE_relaxed_smiDE_vs_without_smiDE_200counts.R", echo = TRUE)
+##   de_index.csv  DE_results_smiDE_applied_and_without_smiDE.xlsx  DE_overview_n_genes_<comparison>.tiff  parameters.csv  sessionInfo.txt  00_overview/
+## RUN: source("Combined_Control_TAA_and_AAA_Script6_DE_smiDE_applied_and_without_smiDE_200counts.R", echo = TRUE)
 ## =============================================================================
 
 ## ---- de-setup
@@ -38,40 +40,50 @@ suppressPackageStartupMessages({
   library(data.table); library(Matrix); library(ggplot2); library(DESeq2)
 })
 
-run_name   <- "Combined_Control_and_AAA_200counts"
+run_name   <- "Combined_Control_TAA_and_AAA_200counts"
 study      <- run_name
-res_dir    <- Sys.getenv("DE_RES_DIR", "/Volumes/Untitled 2/Celltyping_Dec/Combined_Control_and_AAA")   # <- change here: results folder of the combined run
+res_dir    <- Sys.getenv("DE_RES_DIR", "/Volumes/Untitled 2/Celltyping_Dec/Combined_Control_200counts_minus08_set2_TAA_and_AAA_200counts")   # <- change here: results folder of the combined run
 n_dir      <- file.path(res_dir, "N14")
 ct_dir     <- file.path(n_dir, "Celltyping_Results")
 comb_file  <- file.path(res_dir, "00_combined_object", paste0(run_name, ".RDS"))
-de_dir     <- Sys.getenv("DE_OUT_DIR", "/Users/maryamuhabilausman/Desktop/ST_Quato/DE/Combined_Control_and_AAA")   # <- change here: the DE folder (Script5)
-out_dir    <- file.path(de_dir, "Relaxed_smiDE_vs_without_smiDE")          # NEW folder: the results of Script5 are not touched
+out_dir    <- Sys.getenv("DE_RESULTS_DIR", "/Users/maryamuhabilausman/Desktop/ST_Quato/DE/Combined_200/version2")   # <- change here: where the results of this script go
+old_dir    <- Sys.getenv("DE_OUT_DIR", "/Users/maryamuhabilausman/Desktop/ST_Quato/Combined/200counts_celltyping/DE_Combined_Control_TAA_AAA_200counts_24_Dec")   # <- change here: the results folder of Script5 (read only)
 
-cohorts  <- c("Control", "AAA")
+cohorts  <- c("Control", "TAA", "AAA")
 patients <- list(Control = paste0("C", 1:7),
+                 TAA     = paste0("TAA", 1:6),
                  AAA     = c("AAA2", "AAA38", "AAA40", "AAA45", "AAA46", "AAA48"))
-sample_sheet     <- file.path(de_dir, "sample_sheet.csv")   # used if it exists, as in Script5
+comparisons <- list(TAA_vs_Control = c(test = "TAA", ref = "Control"),             # log2FC = TAA / Control
+                    AAA_vs_Control = c(test = "AAA", ref = "Control"),             # log2FC = AAA / Control
+                    TAA_vs_AAA     = c(test = "TAA", ref = "AAA"))                 # log2FC = TAA / AAA
+cmp_label <- function(cmp) sub("_vs_", " vs ", cmp)
+## the TAA sections, as in Script5: section 01 = TAA1 ... 06 = TAA6   <- change here if a section is another patient
+section_patient <- c(TAA_S1_sec01 = "TAA1", TAA_S1_sec02 = "TAA2", TAA_S1_sec03 = "TAA3",
+                     TAA_S1_sec04 = "TAA4", TAA_S1_sec05 = "TAA5", TAA_S1_sec06 = "TAA6")
+sample_sheet     <- file.path(out_dir, "sample_sheet.csv")                        # optional; else that of Script5, if there is one
+if (!file.exists(sample_sheet)) sample_sheet <- file.path(old_dir, "sample_sheet.csv")
 max_missing_frac <- 0.01
-celltype_order   <- c("Smooth muscle cells", "Endothelial cells", "Fibroblasts")
+celltype_order   <- c("Smooth muscle cells", "Endothelial cells", "Fibroblasts", "Macrophages", "T cells", "Plasma cells")
 
 ## ---- de-settings
-## THE RELAXED SETTINGS: change them here only
+## THE SETTINGS: change them here only
 min_cells_per_sample      <- 5       # a patient enters a comparison with >= 5 cells of the group
 min_samples_per_condition <- 3       # PART 1, 2: >= 3 such patients in EACH condition (do not go below 3)
 min_samples_per_group_rnd <- 2       # PART 3: >= 2 such patients in each group
 expr_min_count            <- 3       # a gene is tested with >= 3 counts ...
 expr_min_patients         <- 3       # ... in >= 3 patients (any condition: the filter does not look at the condition)
-overlap_ratio_cut         <- 1       # smiDE: overlap ratio >= 1 = at risk. A higher number (2) relaxes the filter further
+overlap_ratio_cut         <- 1       # smiDE: overlap ratio >= 1 = at risk. A higher number (2) removes fewer genes
 padj_cut                  <- 0.05    # significant
 padj_suggestive           <- 0.10    # suggestive: 0.05 <= padj < 0.10
 p_nominal                 <- 0.05
 
 ## the versions of every comparison (the first two are shown side by side; the third is given in the tables for reference)
-filters <- c(smiDE_relaxed = "smiDE applied (relaxed)", no_smiDE = "without smiDE", smiDE_strict = "smiDE applied (strict, rule of Script5)")
+filters <- c(smiDE_applied = "smiDE applied", no_smiDE = "without smiDE", smiDE_strict = "smiDE applied (earlier rule, Script5)")
 
 n_top_table <- 20; n_dot_sig <- 15; n_label <- 15; dot_cap <- 15; dpi <- 300
 
-## smiDE overlap ratios: those of Script5 are read (Overlap_ratio/), not computed again
+## smiDE overlap ratios: those of Script5 are read (<old_dir>/Overlap_ratio), not computed again; if they are
+## missing or were made with other cell-type names, they are computed (package smiDE; can take a while) and saved in <out_dir>/Overlap_ratio
 overlap_radius_mm <- 0.05
 recompute_overlap <- FALSE
 px_size_um        <- 0.12028
@@ -79,7 +91,7 @@ px_size_um        <- 0.12028
 ## PART 3
 rand_seed  <- 2026
 n_random   <- 3
-rand_size  <- c(Control = 4, AAA = 3)
+rand_size  <- c(Control = 4, TAA = 3, AAA = 3)
 rand_fixed <- list(Control = list(c("C3", "C4", "C5", "C6")))
 rand_apart <- list(AAA = c("AAA45", "AAA38"))
 
@@ -96,7 +108,7 @@ if (length(miss)) stop("not installed: ", paste(miss, collapse = ", "))
 stopifnot("the combined object is missing - run Script4 first" = file.exists(comb_file),
           "the clustering N14 is missing" = file.exists(file.path(n_dir, "cells_cluster.csv")),
           "Table2_cell_types.csv is missing - run the cell typing of Script4 first" = file.exists(file.path(ct_dir, "Table2_cell_types.csv")))
-ov_dir <- file.path(de_dir, "Overlap_ratio"); ovw_dir <- file.path(out_dir, "00_overview")
+ov_dir <- file.path(out_dir, "Overlap_ratio"); ovw_dir <- file.path(out_dir, "00_overview")
 for (d in c(out_dir, ov_dir, ovw_dir)) dir.create(d, recursive = TRUE, showWarnings = FALSE)
 message("clustering: ", n_dir, "\nresults:    ", out_dir)
 
@@ -116,7 +128,7 @@ cells <- data.table(cell_id = as.character(cc[[idc]]), cluster = as.character(cc
                     y_plot  = if ("y_plot" %in% names(cc)) as.numeric(cc$y_plot) else NA_real_)
 rm(cc)
 for (k in cohorts) cells[(is.na(cohort) | !cohort %in% cohorts) & startsWith(tolower(cell_id), tolower(paste0(k, "_"))), cohort := k]
-if (any(!cells$cohort %in% cohorts)) stop(sum(!cells$cohort %in% cohorts), " cells without a condition (Control or AAA)")
+if (any(!cells$cohort %in% cohorts)) stop(sum(!cells$cohort %in% cohorts), " cells without a condition (Control, TAA or AAA)")
 
 ## the names of the cell typing: Cluster, Cell type (SMC1 ...), Cell type (full name), Cell State
 t2 <- fread(file.path(ct_dir, "Table2_cell_types.csv"))
@@ -157,7 +169,7 @@ id_forms <- function(old, slide) {
   unique(list(old, base, paste0(slide, "_", base), paste0(slide, ":", base), paste0(base, "_", slide),
               paste0(tolower(slide), "_", base), paste0(slide, "_", old)))
 }
-obj_slide <- if ("study" %in% names(md)) as.character(md$study) else sub("^(Control|AAA)_.*$", "\\1", colnames(m))
+obj_slide <- if ("study" %in% names(md)) as.character(md$study) else sub("^(Control|TAA|AAA)_.*$", "\\1", colnames(m))
 keep <- rep(NA_integer_, nrow(cells)); match_log <- list()
 for (k in cohorts) {
   ik <- which(cells$cohort == k); jo <- which(obj_slide == k)
@@ -196,7 +208,7 @@ message(fmt(nrow(counts)), " genes (control probes removed) x ", fmt(ncol(counts
 
 
 ## ---- de-patients
-## the patient of every cell, from its tissue section ("C3", "Control | C3", "Control_C3", "C03", "AAA_AAA45" all name the patient)
+## the patient of every cell, from its tissue section ("C3", "Control | C3", "Control_C3", "C03", "TAA_TAA2", "AAA_AAA45" all name the patient)
 id_regex <- function(p) {
   x <- regmatches(p, regexec("^([A-Za-z]+)([0-9]+)$", p))[[1]]
   paste0("(^|[^A-Za-z0-9])", if (length(x) == 3) paste0(x[2], "[ _.-]?0*", x[3]) else p, "($|[^0-9])")
@@ -215,13 +227,14 @@ if (file.exists(sample_sheet)) {
 } else {
   cells[, patient := NA_character_]
   for (k in cohorts) cells[cohort == k, patient := map_to_patient(section, patients[[k]])]
+  cells[section %in% names(section_patient), patient := unname(section_patient[section])]   # sections named by hand (TAA)
 }
 sp <- cells[, .(n_cells = .N), by = .(cohort, section, patient)]
 sp[, ok := !is.na(patient) & patient != "<ambiguous>" & mapply(function(p, k) p %in% patients[[k]], patient, cohort)]
 if (any(!sp$ok)) {
-  fwrite(sp[, .(cohort, section, n_cells, patient)], file.path(de_dir, "sample_sheet_TEMPLATE.csv"))
+  fwrite(sp[, .(cohort, section, n_cells, patient)], file.path(out_dir, "sample_sheet_TEMPLATE.csv"))
   stop("the tissue sections ", paste(sp[ok == FALSE, paste0(cohort, ": ", section)], collapse = ", "), " name no listed patient.\n",
-       "Fill in the 'patient' column of ", file.path(de_dir, "sample_sheet_TEMPLATE.csv"), ", save it as sample_sheet.csv, and run again.")
+       "Fill in the 'patient' column of ", file.path(out_dir, "sample_sheet_TEMPLATE.csv"), ", save it as sample_sheet.csv, and run again.")
 }
 pt_tab <- cells[, .(sections = paste(unique(section), collapse = ", "), n_cells = .N), by = .(condition = cohort, patient)]
 pt_tab <- pt_tab[order(match(condition, cohorts), match(patient, unlist(patients)))]
@@ -248,7 +261,8 @@ enough <- dcast(enough, level + group ~ cohort, value.var = "n", fill = 0)
 grid_ <- rbind(data.table(level = "cell state", group = states$state), data.table(level = "cell type", group = celltypes))
 enough <- merge(grid_, enough, by = c("level", "group"), all.x = TRUE, sort = FALSE)
 for (k in cohorts) { if (!k %in% names(enough)) enough[, (k) := 0L]; enough[is.na(get(k)), (k) := 0L] }
-enough[, AAA_vs_Control := fifelse(AAA >= min_samples_per_condition & Control >= min_samples_per_condition, "tested", "too few patients")]
+for (cmp in names(comparisons)) { t_ <- comparisons[[cmp]][["test"]]; r_ <- comparisons[[cmp]][["ref"]]
+  enough[, (cmp) := fifelse(get(t_) >= min_samples_per_condition & get(r_) >= min_samples_per_condition, "tested", "too few patients")] }
 fwrite(enough, file.path(ovw_dir, "patients_with_enough_cells.csv"))
 print(enough)
 
@@ -261,11 +275,12 @@ run_overlap <- function(tag) {
   f <- file.path(ov_dir, paste0("overlap_", tag, "_r", overlap_radius_mm, "mm.RDS"))
   x <- cells[cohort == tag, .(cell_id, lab = cell_type, section, x, y)]
   lab_now <- setNames(x$lab, x$cell_id)
-  if (file.exists(f) && !recompute_overlap) {
-    z <- readRDS(f)
-    if (identical(z$labels, lab_now)) { message("  reading ", basename(f)); return(z$res) }
-    message("  ", basename(f), " was made with other labels - computed again")
+  if (!recompute_overlap) for (g in c(f, file.path(old_dir, "Overlap_ratio", basename(f)))) if (file.exists(g)) {
+    z <- readRDS(g)
+    if (identical(z$labels, lab_now)) { message("  reading ", g); return(z$res) }
+    message("  ", g, " was made with other labels - not used")
   }
+  for (p in c("smiDE", "RANN")) if (!requireNamespace(p, quietly = TRUE)) stop("the overlap ratios of Script5 were not found in ", old_dir, " and package ", p, " is not installed")
   if (anyNA(x$x) || anyNA(x$y)) stop(tag, ": cells without x / y coordinates")
   s0 <- x[, .N, by = section][which.max(N), section]
   nn <- median(RANN::nn2(as.matrix(x[section == s0, .(x, y)]), k = 2)$nn.dists[, 2])
@@ -292,17 +307,18 @@ ov_sum <- rbindlist(lapply(cohorts, function(k) ov[[k]][, .(condition = k, pct_g
 fwrite(dcast(ov_sum, label ~ condition, value.var = "pct_genes_safe"), file.path(ovw_dir, "smiDE_pct_genes_safe_per_celltype.csv"))
 
 ## which genes each version tests. The overlap ratio of a gene = its mean in the neighbours of other cell types / its mean in the cell type.
-##   strict : ratio < 1 in BOTH conditions (Script5);  relaxed: ratio < 1 in AT LEAST ONE condition;  without smiDE: every gene
+##   earlier rule: ratio < 1 in EVERY condition compared (Script5);  smiDE applied: ratio < 1 in AT LEAST ONE of them;  without smiDE: every gene
 ## A gene not detected in the cell type has no finite ratio and counts as at risk in that condition.
-gene_filter <- function(lab) {
+## conds = the two conditions compared; in PART 3 all three, so that every gene tested in PARTS 1 and 2 is checked.
+gene_filter <- function(lab, conds) {
   g <- data.table(gene = rownames(counts))
-  for (k in cohorts) {
+  for (k in conds) {
     r <- ov[[k]][label %in% lab, .(target, ratio = as.numeric(ratio))]
     r[!is.finite(ratio), ratio := Inf]
     set(g, j = paste0("overlap_ratio_", k), value = r$ratio[match(g$gene, r$target)])
   }
-  ok <- sapply(cohorts, function(k) { v <- g[[paste0("overlap_ratio_", k)]]; !is.na(v) & v < overlap_ratio_cut })
-  g[, `:=`(smiDE_relaxed = rowSums(ok) >= 1, no_smiDE = TRUE, smiDE_strict = rowSums(ok) == length(cohorts))][]
+  ok <- sapply(conds, function(k) { v <- g[[paste0("overlap_ratio_", k)]]; !is.na(v) & v < overlap_ratio_cut })
+  g[, `:=`(smiDE_applied = rowSums(ok) >= 1, no_smiDE = TRUE, smiDE_strict = rowSums(ok) == length(conds))][]
 }
 
 
@@ -310,7 +326,7 @@ gene_filter <- function(lab) {
 ## STEP 3: ONE COMPARISON: ONE PSEUDOBULK DESeq2 FIT, READ WITH AND WITHOUT smiDE
 ## =============================================================================
 ## ---- de-volcano
-## two panels with the same axes: smiDE applied (relaxed) | without smiDE. Triangles = genes that the relaxed smiDE filter removes
+## two panels with the same axes: smiDE applied | without smiDE. Triangles = genes that the smiDE filter removes
 volcano_pair <- function(tabs, ttl, sub0, test_lab, ref_lab, f) {
   show <- names(filters)[1:2]
   d <- rbindlist(lapply(show, function(v) copy(tabs[[v]])[!is.na(pvalue)][, version := v]), fill = TRUE)
@@ -320,7 +336,7 @@ volcano_pair <- function(tabs, ttl, sub0, test_lab, ref_lab, f) {
   cols <- setNames(c("#8E0B1D", "#E0523F", "#F6BDB1", "#0B2A6B", "#3F7FCC", "#B5CFEE", "grey80"), lev)
   d[, tier := fcase(!is.na(padj) & padj < padj_cut, 1L, !is.na(padj) & padj < padj_suggestive, 2L, pvalue < p_nominal, 3L, default = 7L)]
   d[, grp := factor(lev[fifelse(tier == 7L, 7L, tier + fifelse(log2FoldChange > 0, 0L, 3L))], levels = lev)]
-  d[, nlp := -log10(pmax(pvalue, 1e-300))][, shp := fifelse(smiDE_relaxed, "kept by relaxed smiDE", "removed by relaxed smiDE (possible neighbour signal)")]
+  d[, nlp := -log10(pmax(pvalue, 1e-300))][, shp := fifelse(smiDE_applied, "kept by smiDE", "removed by smiDE (possible neighbour signal)")]
   strip <- vapply(show, function(v) { x <- d[version == v]
     sprintf("%s\n%s genes tested | padj < %s: %d higher, %d lower | padj %s-%s: %d", filters[[v]], fmt(nrow(tabs[[v]])), padj_cut,
             x[tier == 1L & log2FoldChange > 0, .N], x[tier == 1L & log2FoldChange < 0, .N], padj_cut, padj_suggestive, x[tier == 2L, .N]) }, "")
@@ -329,8 +345,8 @@ volcano_pair <- function(tabs, ttl, sub0, test_lab, ref_lab, f) {
   p <- ggplot(d[order(-tier)], aes(log2FoldChange, nlp)) + geom_point(aes(colour = grp, shape = shp), size = 1.6, alpha = 0.85) +
     facet_wrap(~ panel, nrow = 1, drop = FALSE) +
     scale_colour_manual(values = cols, breaks = lev, limits = lev, name = NULL) +
-    scale_shape_manual(values = c(16, 17), breaks = c("kept by relaxed smiDE", "removed by relaxed smiDE (possible neighbour signal)"),
-                       limits = c("kept by relaxed smiDE", "removed by relaxed smiDE (possible neighbour signal)"), name = NULL) +
+    scale_shape_manual(values = c(16, 17), breaks = c("kept by smiDE", "removed by smiDE (possible neighbour signal)"),
+                       limits = c("kept by smiDE", "removed by smiDE (possible neighbour signal)"), name = NULL) +
     geom_vline(xintercept = 0, linetype = "dashed", colour = "grey40") +
     geom_hline(yintercept = -log10(p_nominal), linetype = "dotted", colour = "grey40") +
     labs(title = ttl, subtitle = paste0(sub0, "\ndotted line: p = ", p_nominal),
@@ -425,7 +441,7 @@ fit_deseq <- function(pb, coldata) {
   list(dds = fit, how = paste0("size factors: ", sft, "; dispersion: ", how))
 }
 
-p1_store <- list()      # PART 1 results per cluster, to see which cell states support a PART 2 gene
+p1_store <- list()      # PART 1 results per comparison and cluster, to see which cell states support a PART 2 gene
 
 run_de <- function(sel, cond_of, test_lab, ref_lab, test_tag, ref_tag, pats, odir, what, gfilt, min_samples, info, plots = TRUE, members = NULL) {
   unlink(odir, recursive = TRUE); dir.create(odir, recursive = TRUE, showWarnings = FALSE)
@@ -472,33 +488,35 @@ run_de <- function(sel, cond_of, test_lab, ref_lab, test_tag, ref_tag, pats, odi
   extra <- data.table(gene = g, m_t = rowMeans(nrm[, is_t, drop = FALSE]), m_r = rowMeans(nrm[, !is_t, drop = FALSE]),
                       p_t = round(100 * Matrix::rowMeans(counts[g, c_t, drop = FALSE] > 0), 2), p_r = round(100 * Matrix::rowMeans(counts[g, c_r, drop = FALSE] > 0), 2))
   setnames(extra, c("m_t", "m_r", "p_t", "p_r"), c(paste0("mean_norm_", c(test_tag, ref_tag)), paste0("pct_cells_", c(test_tag, ref_tag))))
-  extra <- cbind(extra, gi[, .(overlap_ratio_Control = round(overlap_ratio_Control, 3), overlap_ratio_AAA = round(overlap_ratio_AAA, 3), smiDE_relaxed, smiDE_strict)])
+  for (cn in grep("^overlap_ratio_", names(gi), value = TRUE)) set(extra, j = cn, value = round(gi[[cn]], 3))
+  extra <- cbind(extra, gi[, .(smiDE_applied, smiDE_strict)])
   tabs <- lapply(setNames(nm = names(filters)), function(v) { r <- res_of(gi[[v]])
     if (is.null(r)) return(NULL)
     x <- merge(r, extra, by = "gene", sort = FALSE); setorder(x, padj, pvalue, na.last = TRUE); x })
   full <- tabs$no_smiDE
   ## PART 2: the cell states (clusters of the group) in which the gene changes in the same direction with p < 0.05
   if (!is.null(members)) {
-    sup <- rbindlist(lapply(intersect(members, names(p1_store)), function(k) p1_store[[k]][!is.na(pvalue) & pvalue < p_nominal, .(gene, k = k, up = log2FoldChange > 0)]))
+    p1c <- p1_store[[info$comparison]]
+    sup <- rbindlist(lapply(intersect(members, names(p1c)), function(k) p1c[[k]][!is.na(pvalue) & pvalue < p_nominal, .(gene, k = k, up = log2FoldChange > 0)]))
     add_sup <- function(x) { if (is.null(x)) return(x); if (!nrow(sup)) return(x[, same_change_in_clusters := ""][])
       s <- merge(x[, .(gene, up = log2FoldChange > 0)], sup, by = c("gene", "up"))[, .(cl = paste(sort(k), collapse = ", ")), by = gene]
       x[, same_change_in_clusters := s$cl[match(gene, s$gene)]][is.na(same_change_in_clusters), same_change_in_clusters := ""][] }
     tabs <- lapply(tabs, add_sup); full <- tabs$no_smiDE
-  } else if (info$part == "1_Same_cell_state") p1_store[[info$cluster]] <<- full[, .(gene, log2FoldChange, pvalue)]
+  } else if (info$part == "1_Same_cell_state") p1_store[[info$comparison]][[info$cluster]] <<- full[, .(gene, log2FoldChange, pvalue)]
   ## every gene, with the padj of every version (NA = removed by that version)
   allg <- copy(full); setnames(allg, "padj", "padj_no_smiDE")
-  for (v in c("smiDE_relaxed", "smiDE_strict")) set(allg, j = paste0("padj_", v), value = if (is.null(tabs[[v]])) NA_real_ else tabs[[v]]$padj[match(allg$gene, tabs[[v]]$gene)])
+  for (v in c("smiDE_applied", "smiDE_strict")) set(allg, j = paste0("padj_", v), value = if (is.null(tabs[[v]])) NA_real_ else tabs[[v]]$padj[match(allg$gene, tabs[[v]]$gene)])
   if (plots && requireNamespace("apeglm", quietly = TRUE)) {
     sh <- tryCatch(suppressMessages(suppressWarnings(lfcShrink(dds, coef = "condition_test_vs_ref", type = "apeglm", quiet = TRUE))), error = function(e) NULL)
     if (!is.null(sh)) allg[, log2FC_shrunk_apeglm := sh$log2FoldChange[match(gene, rownames(sh))]]
   }
   fwrite(allg, file.path(odir, "all_genes.csv"))
   lt <- function(x, cut) !is.na(x) & x < cut
-  cmp <- allg[lt(padj_smiDE_relaxed, padj_suggestive) | lt(padj_no_smiDE, padj_suggestive)]
+  cmp <- allg[lt(padj_smiDE_applied, padj_suggestive) | lt(padj_no_smiDE, padj_suggestive)]
   cmp[, what_smiDE_changes := fcase(
-    smiDE_relaxed == FALSE, "found only without smiDE: smiDE removes this gene (possible neighbour signal)",
-    lt(padj_smiDE_relaxed, padj_cut) & lt(padj_no_smiDE, padj_cut), "significant in both",
-    lt(padj_smiDE_relaxed, padj_cut), "significant only with smiDE (fewer genes to correct for)",
+    smiDE_applied == FALSE, "found only without smiDE: smiDE removes this gene (possible neighbour signal)",
+    lt(padj_smiDE_applied, padj_cut) & lt(padj_no_smiDE, padj_cut), "significant in both",
+    lt(padj_smiDE_applied, padj_cut), "significant only with smiDE (fewer genes to correct for)",
     lt(padj_no_smiDE, padj_cut), "significant only without smiDE (padj just above the cut-off with smiDE)",
     default = "suggestive only")]
   fwrite(cmp[order(pvalue)], file.path(odir, "comparison_smiDE_vs_without.csv"))
@@ -516,7 +534,7 @@ run_de <- function(sel, cond_of, test_lab, ref_lab, test_tag, ref_tag, pats, odi
     out <- cbind(base, data.table(filter = v, n_removed_smiDE = nrow(full) - nrow(x), n_genes_tested = nrow(x), n_significant = nrow(sig),
       n_up = sum(sig$log2FoldChange > 0), n_down = sum(sig$log2FoldChange < 0), n_suggestive = nrow(sug), n_sugg_up = sum(sug$log2FoldChange > 0),
       n_sugg_down = sum(sug$log2FoldChange < 0), n_nominal = nrow(nom), pct_nominal = round(100 * nrow(nom) / max(n_p, 1), 1),
-      n_sig_flagged = sum(!sig$smiDE_relaxed), genes_up = paste(sig[log2FoldChange > 0, gene], collapse = ", "), genes_down = paste(sig[log2FoldChange < 0, gene], collapse = ", "),, status = "done", dir = rel))
+      n_sig_flagged = sum(!sig$smiDE_applied), genes_up = paste(sig[log2FoldChange > 0, gene], collapse = ", "), genes_down = paste(sig[log2FoldChange < 0, gene], collapse = ", "),, status = "done", dir = rel))
     attr(out, "tab") <- if (nrow(sig) + nrow(sug)) shown else NULL
     message(sprintf("  %-14s %s genes tested | padj < %s: %d | suggestive: %d", v, fmt(nrow(x)), padj_cut, nrow(sig), nrow(sug)))
     out
@@ -539,22 +557,26 @@ keep_tab <- list()
 
 
 ## =============================================================================
-## STEP 4: PART 1 (same cell state) AND PART 2 (same cell type), AAA vs Control
+## STEP 4: PART 1 (same cell state) AND PART 2 (same cell type), THE THREE COMPARISONS
 ## =============================================================================
 ## ---- de-part12
-idx <- list(); pats <- list(test = patients$AAA, ref = patients$Control)
-for (i in seq_len(nrow(states))) {
-  s <- states[i]; message("PART 1 | ", s$state)
-  info <- data.table(part = "1_Same_cell_state", cohort = "AAA vs Control", combination = NA_integer_, group = s$state, cluster = s$cluster, code = s$code)
-  idx[[length(idx) + 1]] <- run_de(cells[cluster == s$cluster, cell_id], cell_cohort, "AAA", "Control", "AAA", "Control", pats,
-    file.path(out_dir, "1_Same_cell_state", safe_name(paste(s$cluster, s$code))), s$state, gene_filter(s$cell_type), min_samples_per_condition, info)
-}
-for (ct in celltypes) {
-  message("PART 2 | ", ct); mem <- states[cell_type == ct]
-  info <- data.table(part = "2_Same_celltype", cohort = "AAA vs Control", combination = NA_integer_, group = ct,
-                     cluster = paste(mem$cluster, collapse = ", "), code = paste(mem$code, collapse = " + "))
-  idx[[length(idx) + 1]] <- run_de(cells[cell_type == ct, cell_id], cell_cohort, "AAA", "Control", "AAA", "Control", pats,
-    file.path(out_dir, "2_Same_celltype", safe_name(ct)), paste0("All ", ct), gene_filter(ct), min_samples_per_condition, info, members = mem$cluster)
+idx <- list()
+for (cmp in names(comparisons)) {
+  tst <- comparisons[[cmp]][["test"]]; rf <- comparisons[[cmp]][["ref"]]; pats <- list(test = patients[[tst]], ref = patients[[rf]])
+  p1_store[[cmp]] <- list()
+  for (i in seq_len(nrow(states))) {
+    s <- states[i]; message("PART 1 | ", cmp_label(cmp), " | ", s$state)
+    info <- data.table(part = "1_Same_cell_state", cohort = cmp_label(cmp), combination = NA_integer_, comparison = cmp, group = s$state, cluster = s$cluster, code = s$code)
+    idx[[length(idx) + 1]] <- run_de(cells[cluster == s$cluster & cohort %in% c(tst, rf), cell_id], cell_cohort, tst, rf, tst, rf, pats,
+      file.path(out_dir, "1_Same_cell_state", cmp, safe_name(paste(s$cluster, s$code))), s$state, gene_filter(s$cell_type, c(tst, rf)), min_samples_per_condition, info)
+  }
+  for (ct in celltypes) {
+    message("PART 2 | ", cmp_label(cmp), " | ", ct); mem <- states[cell_type == ct]
+    info <- data.table(part = "2_Same_celltype", cohort = cmp_label(cmp), combination = NA_integer_, comparison = cmp, group = ct,
+                       cluster = paste(mem$cluster, collapse = ", "), code = paste(mem$code, collapse = " + "))
+    idx[[length(idx) + 1]] <- run_de(cells[cell_type == ct & cohort %in% c(tst, rf), cell_id], cell_cohort, tst, rf, tst, rf, pats,
+      file.path(out_dir, "2_Same_celltype", cmp, safe_name(ct)), paste0("All ", ct), gene_filter(ct, c(tst, rf)), min_samples_per_condition, info, members = mem$cluster)
+  }
 }
 ## the mix of cell states of each cell type in each condition: a PART 2 result can come from it
 mix <- cells[, .N, by = .(cell_type, cohort, cluster, code)][, pct := round(100 * N / sum(N), 1), by = .(cell_type, cohort)]
@@ -562,7 +584,7 @@ fwrite(dcast(mix, cell_type + cluster + code ~ cohort, value.var = "pct", fill =
 
 
 ## =============================================================================
-## STEP 5: PART 3, THE NULL CHECK WITH THE SAME RELAXED SETTINGS
+## STEP 5: PART 3, THE NULL CHECK WITH THE SAME SETTINGS
 ## =============================================================================
 ## ---- de-randomisation
 make_combos <- function(ids, k, n, fixed = list(), apart = NULL, seed = rand_seed) {
@@ -592,10 +614,10 @@ for (i in seq_len(nrow(combos))) {
             lapply(celltypes, function(ct) list(group = paste0("All ", ct), sel = cells[cohort == k & cell_type == ct, cell_id], lab = ct, dir = paste0("All_", safe_name(ct)))))
   for (j in jobs) {
     message("PART 3 | ", k, " ", cb$combination, " | ", j$group)
-    info <- data.table(part = "3_Within_condition", cohort = k, combination = cb$combination, group = j$group, cluster = NA_character_, code = NA_character_,
+    info <- data.table(part = "3_Within_condition", cohort = k, combination = cb$combination, comparison = paste0(k, "_group1_vs_group2"), group = j$group, cluster = NA_character_, code = NA_character_,
                        group_1 = cb$group_1, group_2 = cb$group_2)
     idx[[length(idx) + 1]] <- run_de(j$sel, cond_g, "Group 1", "Group 2", "group_1", "group_2", list(test = g1, ref = g2),
-      file.path(out_dir, "3_Within_condition", k, paste0("combination_", cb$combination), j$dir), paste(k, j$group), gene_filter(j$lab), min_samples_per_group_rnd, info, plots = FALSE)
+      file.path(out_dir, "3_Within_condition", k, paste0("combination_", cb$combination), j$dir), paste(k, j$group), gene_filter(j$lab, cohorts), min_samples_per_group_rnd, info, plots = FALSE)
   }
 }
 
@@ -606,7 +628,7 @@ for (i in seq_len(nrow(combos))) {
 ## ---- de-index
 index <- rbindlist(idx, fill = TRUE)
 fwrite(index, file.path(out_dir, "de_index.csv"))
-print(index[part != "3_Within_condition", .(group, filter, n_patients_test, n_patients_ref, n_genes_tested, n_significant, n_suggestive, pct_nominal, status)], nrows = 200)
+print(index[part != "3_Within_condition", .(cohort, group, filter, n_patients_test, n_patients_ref, n_genes_tested, n_significant, n_suggestive, pct_nominal, status)], nrows = 200)
 
 hs <- openxlsx::createStyle(textDecoration = "bold", fgFill = "#DDEBF7")
 risk <- openxlsx::createStyle(fgFill = "#FCE4D6")
@@ -618,15 +640,18 @@ for (k in names(keep_tab)) {                               # one sheet per compa
   z <- strsplit(k, " | ", fixed = TRUE)[[1]]; v <- z[length(z)]
   if (v == "smiDE_strict" || z[1] == "3_Within_condition") next
   grp <- paste(z[4:(length(z) - 1)], collapse = " | ")
-  id <- if (z[1] == "1_Same_cell_state") { s <- states[state == grp]; paste("1", s$cluster, s$code) } else paste("2", grp)
+  cab <- c("TAA vs Control" = "TvC", "AAA vs Control" = "AvC", "TAA vs AAA" = "TvA")[[z[2]]]
+  id <- if (z[1] == "1_Same_cell_state") { s <- states[state == grp]; paste("1", cab, s$cluster, s$code) } else paste("2", cab, grp)
   nm <- paste0(substr(safe_name(id), 1, 20), if (v == "no_smiDE") "_noSmiDE" else "_smiDE"); nm <- make.unique(c(used, nm), sep = "_")[length(used) + 1]; used <- c(used, nm)
   openxlsx::addWorksheet(wb, nm); openxlsx::writeData(wb, nm, sg, headerStyle = hs); openxlsx::freezePane(wb, nm, firstRow = TRUE)
-  if (any(!sg$smiDE_relaxed)) openxlsx::addStyle(wb, nm, risk, rows = which(!sg$smiDE_relaxed) + 1, cols = seq_len(ncol(sg)), gridExpand = TRUE)      # orange: smiDE would remove it
+  if (any(!sg$smiDE_applied)) openxlsx::addStyle(wb, nm, risk, rows = which(!sg$smiDE_applied) + 1, cols = seq_len(ncol(sg)), gridExpand = TRUE)      # orange: smiDE would remove it
 }
-openxlsx::saveWorkbook(wb, file.path(out_dir, "DE_results_relaxed.xlsx"), overwrite = TRUE)
+openxlsx::saveWorkbook(wb, file.path(out_dir, "DE_results_smiDE_applied_and_without_smiDE.xlsx"), overwrite = TRUE)
 
-pd <- index[part != "3_Within_condition" & status == "done" & filter != "smiDE_strict"]
-if (nrow(pd)) {
+for (cmp in names(comparisons)) {                          # one overview plot per comparison
+  tst <- comparisons[[cmp]][["test"]]; rf <- comparisons[[cmp]][["ref"]]
+  pd <- index[part != "3_Within_condition" & comparison == cmp & status == "done" & filter != "smiDE_strict"]
+  if (!nrow(pd)) { unlink(file.path(out_dir, paste0("DE_overview_n_genes_", cmp, ".tiff"))); next }
   ## the pale bar holds significant + suggestive genes and lies BEHIND the dark bar (significant), so both start at 0
   pd <- rbind(pd[, .(part, group, filter, tier = "suggestive", dir_ = "higher", n = n_up + n_sugg_up)], pd[, .(part, group, filter, tier = "suggestive", dir_ = "lower", n = -(n_down + n_sugg_down))],
               pd[, .(part, group, filter, tier = "significant", dir_ = "higher", n = n_up)], pd[, .(part, group, filter, tier = "significant", dir_ = "lower", n = -n_down)])
@@ -638,36 +663,37 @@ if (nrow(pd)) {
     geom_vline(xintercept = 0) + facet_grid(part ~ filter, scales = "free_y", space = "free_y") +
     scale_fill_manual(values = c("higher suggestive" = "#E89A8B", "higher significant" = "#8E0B1D", "lower suggestive" = "#8FB4DE", "lower significant" = "#0B2A6B"),
                       breaks = c("higher significant", "higher suggestive", "lower significant", "lower suggestive"),
-                      labels = c("higher in AAA, padj < 0.05", "higher in AAA, padj < 0.10", "lower in AAA, padj < 0.05", "lower in AAA, padj < 0.10"), name = NULL) +
+                      labels = paste0(c("higher in ", "higher in ", "lower in ", "lower in "), tst, c(", padj < 0.05", ", padj < 0.10")), name = NULL) +
     scale_x_continuous(trans = scales::pseudo_log_trans(sigma = 1, base = 10), breaks = c(-1000, -100, -10, -1, 0, 1, 10, 100, 1000), labels = abs) +
-    labs(title = "Genes that differ between AAA and Control, with smiDE and without smiDE", subtitle = "number in the bar = significant genes (padj < 0.05)", x = "number of genes, log scale (left = lower in AAA, right = higher in AAA)", y = NULL) +
+    labs(title = paste0("Genes that differ between ", tst, " and ", rf, ", with smiDE and without smiDE"), subtitle = "number in the bar = significant genes (padj < 0.05)", x = paste0("number of genes, log scale (left = lower in ", tst, ", right = higher in ", tst, ")"), y = NULL) +
     theme_bw(base_size = 12) + theme(plot.title = element_text(face = "bold"), strip.text = element_text(face = "bold"), legend.position = "bottom")
-  ggsave(file.path(out_dir, "DE_overview_n_genes.tiff"), p, width = 15, height = 3 + 0.35 * uniqueN(pd$group), dpi = dpi, device = "tiff", compression = "lzw", bg = "white")
+  ggsave(file.path(out_dir, paste0("DE_overview_n_genes_", cmp, ".tiff")), p, width = 15, height = 3.2 + 0.35 * uniqueN(pd$group), dpi = dpi, device = "tiff", compression = "lzw", bg = "white")
 }
 fwrite(data.table(parameter = c("combined object", "clustering", "results folder", "sample", "min_cells_per_sample", "min_samples_per_condition", "min_samples_per_group (PART 3)",
-                                "expression filter", "smiDE overlap ratio cut", "smiDE relaxed", "smiDE strict", "test", "significant", "suggestive", "randomisation seed"),
+                                "expression filter", "smiDE overlap ratio cut", "smiDE applied", "smiDE applied (earlier rule)", "comparisons", "test", "significant", "suggestive", "randomisation seed"),
                   value = c(comb_file, n_dir, out_dir, "one patient (pseudobulk: summed raw counts)", min_cells_per_sample, min_samples_per_condition, min_samples_per_group_rnd,
-                            sprintf(">= %d counts in >= %d patients", expr_min_count, expr_min_patients), overlap_ratio_cut, "removed if at risk in BOTH conditions", "removed if at risk in EITHER condition",
+                            sprintf(">= %d counts in >= %d patients", expr_min_count, expr_min_patients), overlap_ratio_cut, "removed if at risk in BOTH conditions compared", "removed if at risk in EITHER condition compared",
+                            "TAA vs Control (TAA / Control); AAA vs Control (AAA / Control); TAA vs AAA (TAA / AAA)",
                             "DESeq2 Wald test, ~ condition, one fit on all expressed genes", paste0("padj < ", padj_cut), paste0(padj_cut, " <= padj < ", padj_suggestive), rand_seed)),
        file.path(out_dir, "parameters.csv"))
 writeLines(capture.output(sessionInfo()), file.path(out_dir, "sessionInfo.txt"))
-message("Done. Results in ", out_dir, "\nNow render Combined_Control_and_AAA_200counts_DE_relaxed_smiDE_vs_without_smiDE.qmd")
+message("Done. Results in ", out_dir, "\nNow render Combined_Control_TAA_and_AAA_200counts_DE_smiDE_applied_and_without_smiDE.qmd")
 
 
 ## =============================================================================
-## STEP 7: GENE SET ENRICHMENT OF THE TOP 100 GENES (smiDE applied, relaxed) AND EXCEL FILES OF ALL DE RESULTS
+## STEP 7: GENE SET ENRICHMENT OF THE TOP 100 GENES (smiDE applied) AND EXCEL FILES OF ALL DE RESULTS
 ## =============================================================================
 ## Uses only the files that STEPS 4-6 saved, so DESeq2 is not run again. After an earlier full run of this script,
 ## this step can be run on its own: select from the line "## ---- de-enrichment" to the end of the file and run it.
 ## Needs (once):  install.packages(c("BiocManager", "openxlsx")); BiocManager::install(c("clusterProfiler", "org.Hs.eg.db"))
 ##
-## ENRICHMENT, per comparison and cell state / cell type (PARTS 1 and 2), smiDE applied (relaxed) only:
+## ENRICHMENT, per comparison and cell state / cell type (PARTS 1 and 2), smiDE applied only:
 ##   up   = padj < 0.05 and log2FC >=  0.5, ranked by padj, top 100      down = padj < 0.05 and log2FC <= -0.5, ranked by padj, top 100
 ##   test = over-representation of GO biological processes (clusterProfiler::enrichGO), Benjamini-Hochberg padj
 ##   background (universe) = every gene tested in that comparison with smiDE applied (the panel genes that passed the filters)
 ##   if the top-100 list gives no enrichment in a direction (fewer than 5 genes, or no GO term with padj < 0.05), a RANKED GSEA is run instead
 ##   (clusterProfiler::gseGO, GO biological processes): every gene tested, ranked by the DESeq2 statistic; up = NES > 0, down = NES < 0
-##   saved in <analysis>/smiDE_relaxed/:  top100_up.csv  top100_down.csv  enrichment_GO_BP_up.csv  enrichment_GO_BP_down.csv
+##   saved in <analysis>/smiDE_applied/:  top100_up.csv  top100_down.csv  enrichment_GO_BP_up.csv  enrichment_GO_BP_down.csv
 ##                                        gsea_GO_BP_all.csv  gsea_GO_BP_up.csv  gsea_GO_BP_down.csv (only where the ranked GSEA was used)
 ##                                        enrichment_up.tiff  enrichment_down.tiff  enrichment_summary.csv
 ## EXCEL, in <export_dir>:
@@ -679,10 +705,10 @@ message("Done. Results in ", out_dir, "\nNow render Combined_Control_and_AAA_200
 ##   3_Within_condition/<condition>/Part3_<condition>_random_splits.xlsx   the null check of PART 3
 ## ---- de-enrichment
 suppressPackageStartupMessages({ library(data.table); library(ggplot2) })
-if (!exists("run_name"))  run_name  <- "Combined_Control_and_AAA_200counts"
-if (!exists("out_dir"))   out_dir   <- file.path(Sys.getenv("DE_OUT_DIR", "/Users/maryamuhabilausman/Desktop/ST_Quato/DE/Combined_Control_and_AAA"), "Relaxed_smiDE_vs_without_smiDE")   # <- change here: the results of STEPS 4-6
-export_dir <- Sys.getenv("DE_EXPORT_DIR", "/Users/maryamuhabilausman/Desktop/ST_Quato/DE/Combined_Control_and_AAA/Up_to_date_DE_Dec28")   # <- change here: where the Excel files go
-if (!exists("filters"))         filters         <- c(smiDE_relaxed = "smiDE applied (relaxed)", no_smiDE = "without smiDE", smiDE_strict = "smiDE applied (strict, rule of Script5)")
+if (!exists("run_name"))  run_name  <- "Combined_Control_TAA_and_AAA_200counts"
+if (!exists("out_dir"))   out_dir   <- Sys.getenv("DE_RESULTS_DIR", "/Users/maryamuhabilausman/Desktop/ST_Quato/DE/Combined_200/version2")   # <- change here: the results of STEPS 4-6
+export_dir <- Sys.getenv("DE_EXPORT_DIR", "/Users/maryamuhabilausman/Desktop/ST_Quato/DE/Combined_200/version2/Up_to_date_DE_Dec28")   # <- change here: where the Excel files go
+if (!exists("filters"))         filters         <- c(smiDE_applied = "smiDE applied", no_smiDE = "without smiDE", smiDE_strict = "smiDE applied (earlier rule, Script5)")
 if (!exists("padj_cut"))        padj_cut        <- 0.05
 if (!exists("padj_suggestive")) padj_suggestive <- 0.10
 if (!exists("dpi"))             dpi             <- 300
@@ -756,23 +782,23 @@ enr_plot <- function(x, up, ttl, sub, file, xl = "number of genes of the list in
          dpi = dpi, device = "tiff", compression = "lzw", bg = "white")
 }
 
-ana <- unique(index_e[part != "3_Within_condition" & filter == "smiDE_relaxed" & status == "done", .(part, comparison, group, test, ref, dir)])
-message("STEP 7 | gene set enrichment of ", nrow(ana), " analyses (smiDE applied, relaxed)")
+ana <- unique(index_e[part != "3_Within_condition" & filter == "smiDE_applied" & status == "done", .(part, comparison, group, test, ref, dir)])
+message("STEP 7 | gene set enrichment of ", nrow(ana), " analyses (smiDE applied)")
 for (i in seq_len(nrow(ana))) {
-  a <- ana[i]; d <- file.path(out_dir, a$dir); vd <- file.path(d, "smiDE_relaxed"); dir.create(vd, showWarnings = FALSE, recursive = TRUE)
+  a <- ana[i]; d <- file.path(out_dir, a$dir); vd <- file.path(d, "smiDE_applied"); dir.create(vd, showWarnings = FALSE, recursive = TRUE)
   message("  ", a$part, " | ", cmp_lab(a$comparison), " | ", a$group)
   unlink(file.path(vd, c("enrichment_up.tiff", "enrichment_down.tiff", "gsea_GO_BP_all.csv", "gsea_GO_BP_up.csv", "gsea_GO_BP_down.csv")))
   ag <- rd(file.path(d, "all_genes.csv"))
-  if (!nrow(ag) || !"padj_smiDE_relaxed" %in% names(ag)) next
-  ag <- ag[smiDE_relaxed == TRUE]                                   # the genes tested with smiDE applied (relaxed)
+  if (!nrow(ag) || !"padj_smiDE_applied" %in% names(ag)) next
+  ag <- ag[smiDE_applied == TRUE]                                   # the genes tested with smiDE applied
   universe <- unique(ag$gene)
   summ <- list(); gs <- NULL                                        # gs: the ranked GSEA, run only if a direction needs it
   for (dr in c("up", "down")) {
-    sel <- if (dr == "up") ag[!is.na(padj_smiDE_relaxed) & padj_smiDE_relaxed < enr_padj & log2FoldChange >= enr_lfc] else
-                           ag[!is.na(padj_smiDE_relaxed) & padj_smiDE_relaxed < enr_padj & log2FoldChange <= -enr_lfc]
+    sel <- if (dr == "up") ag[!is.na(padj_smiDE_applied) & padj_smiDE_applied < enr_padj & log2FoldChange >= enr_lfc] else
+                           ag[!is.na(padj_smiDE_applied) & padj_smiDE_applied < enr_padj & log2FoldChange <= -enr_lfc]
     n_pass <- nrow(sel)
-    top <- head(sel[order(padj_smiDE_relaxed, pvalue)], enr_top)
-    top <- top[, c("gene", "log2FoldChange", "pvalue", "padj_smiDE_relaxed", setdiff(names(top), c("gene", "log2FoldChange", "pvalue", "padj_smiDE_relaxed"))), with = FALSE]
+    top <- head(sel[order(padj_smiDE_applied, pvalue)], enr_top)
+    top <- top[, c("gene", "log2FoldChange", "pvalue", "padj_smiDE_applied", setdiff(names(top), c("gene", "log2FoldChange", "pvalue", "padj_smiDE_applied"))), with = FALSE]
     fwrite(top[, rank_by_padj := .I], file.path(vd, paste0("top100_", dr, ".csv")))
     res <- if (nrow(top) >= enr_min_genes) run_go(top$gene, universe) else data.table()
     if (ncol(res)) fwrite(res, file.path(vd, paste0("enrichment_GO_BP_", dr, ".csv"))) else file.create(file.path(vd, paste0("enrichment_GO_BP_", dr, ".csv")))
@@ -787,7 +813,7 @@ for (i in seq_len(nrow(ana))) {
     use_gsea <- nrow(top) < enr_min_genes || n_sig == 0                  # the top-100 list gave no enrichment (too few genes, or no term with padj < 0.05)
     if (!use_gsea)
       enr_plot(res, dr == "up", paste0(a$group, " | ", cmp_lab(a$comparison), "\nGO biological processes of the genes ", side),
-               sprintf("smiDE applied (relaxed) | top %d of %d genes with padj < %s and log2FC %s %s, ranked by padj\nbackground: %s genes tested | bar and number = genes of the list in the term | %s",
+               sprintf("smiDE applied | top %d of %d genes with padj < %s and log2FC %s %s, ranked by padj\nbackground: %s genes tested | bar and number = genes of the list in the term | %s",
                        nrow(top), n_pass, enr_padj, if (dr == "up") ">=" else "<=", if (dr == "up") enr_lfc else -enr_lfc, fmt(length(universe)),
                        if (n_sig > 0) sprintf("%d of %d terms with padj < %s shown", min(n_sig, enr_n_show), n_sig, enr_term_padj) else
                          sprintf("NO term with padj < %s: the %d smallest p-values shown, not significant", enr_term_padj, min(nrow(res), enr_n_show))),
@@ -813,7 +839,7 @@ for (i in seq_len(nrow(ana))) {
         note <- paste0(note, " No term reaches padj < ", enr_term_padj, ": the plot shows the ", min(nrow(gx), enr_n_show), " terms with the smallest p-values, none of them significant.")
       if (nrow(gx))
         enr_plot(gx, dr == "up", paste0(a$group, " | ", cmp_lab(a$comparison), "\nRanked GSEA (", why_t, ")\nGO biological processes enriched in the genes ", side),
-                 sprintf("smiDE applied (relaxed) | %s\nso ranked GSEA instead: all %s genes tested, ranked by the DESeq2 statistic\nbar and number = leading-edge genes of the term | %s",
+                 sprintf("smiDE applied | %s\nso ranked GSEA instead: all %s genes tested, ranked by the DESeq2 statistic\nbar and number = leading-edge genes of the term | %s",
                          why, fmt(n_rk),
                          if (n_sig > 0) sprintf("%d of %d terms with padj < %s shown", min(n_sig, enr_n_show), n_sig, enr_term_padj) else
                            sprintf("NO term with padj < %s: the %d smallest p-values shown, not significant", enr_term_padj, min(nrow(gx), enr_n_show))),
@@ -843,14 +869,14 @@ put_sheet <- function(wb, nm, title, note, x) {
 }
 kv <- function(...) { z <- list(...); data.table(item = names(z), value = vapply(z, function(v) paste(v, collapse = ", "), "")) }
 col_dict <- function(tst, rf) data.table(column = c("gene", "baseMean", "log2FoldChange", "lfcSE", "stat", "pvalue", "padj",
-    "padj_smiDE_relaxed / padj_no_smiDE / padj_smiDE_strict", paste0("mean_norm_", tst, " / mean_norm_", rf), paste0("pct_cells_", tst, " / pct_cells_", rf),
-    "overlap_ratio_<condition>", "smiDE_relaxed", "smiDE_strict", "same_change_in_clusters", "log2FC_shrunk_apeglm", "tier", "what_smiDE_changes", "rank_by_padj",
+    "padj_smiDE_applied / padj_no_smiDE / padj_smiDE_strict", paste0("mean_norm_", tst, " / mean_norm_", rf), paste0("pct_cells_", tst, " / pct_cells_", rf),
+    "overlap_ratio_<condition>", "smiDE_applied", "smiDE_strict", "same_change_in_clusters", "log2FC_shrunk_apeglm", "tier", "what_smiDE_changes", "rank_by_padj",
     "ID / Description", "GeneRatio", "BgRatio", "p.adjust", "geneID", "Count", "setSize", "enrichmentScore", "NES", "core_enrichment"),
   meaning = c("gene name", "mean normalised count over the patients (DESeq2)", paste0("log2 fold change = ", tst, " / ", rf, ": positive = higher in ", tst, ", negative = higher in ", rf),
     "standard error of log2FoldChange", "Wald statistic", "p-value (DESeq2 Wald test)", "Benjamini-Hochberg adjusted p-value over the genes of that version",
     "padj in each version; empty = the gene is not in that version (removed by smiDE)",
     "mean normalised pseudobulk count per patient", "% of cells with >= 1 count", "smiDE overlap ratio of the cell type in that condition (>= 1 = at risk of neighbour signal)",
-    "TRUE = kept by smiDE applied (relaxed)", "TRUE = kept by smiDE applied (strict, rule of Script5)", "PART 2: clusters in which the gene changes in the same direction with p < 0.05",
+    "TRUE = kept by smiDE applied", "TRUE = kept by smiDE applied (earlier rule, Script5)", "PART 2: clusters in which the gene changes in the same direction with p < 0.05",
     "log2FC shrunk with apeglm (for ranking only)", "significant (padj < 0.05), suggestive (0.05 <= padj < 0.10), or p < 0.05 only / smallest p-values when nothing passed",
     "how smiDE changes the result of the gene", "rank of the gene in the top-100 list",
     "GO term", "genes of the list in the term / genes of the list in GO", "genes of the background in the term / genes of the background in GO",
@@ -888,7 +914,7 @@ for (i in seq_len(nrow(mains))) {
   setnames(smr, c("significant_higher", "significant_lower", "suggestive_higher", "suggestive_lower"),
            paste0(c("significant_higher_in_", "significant_lower_in_", "suggestive_higher_in_", "suggestive_lower_in_"), tst))
   put_sheet(wb, "Summary", paste0(head_, " | number of genes per version"), "As in the summary table of the page.", smr); add("Summary", "number of genes per version, as on the page")
-  vsh <- c(smiDE_relaxed = "smiDE", no_smiDE = "noSmiDE", smiDE_strict = "strict")
+  vsh <- c(smiDE_applied = "smiDE", no_smiDE = "noSmiDE", smiDE_strict = "strict")
   for (v in names(filters)) {
     vv <- file.path(d, v)
     put_sheet(wb, paste0("Significant_", vsh[[v]]), paste0(head_, " | significant genes (padj < ", padj_cut, ") | ", filters[[v]]),
@@ -912,17 +938,17 @@ for (i in seq_len(nrow(mains))) {
   add("Samples", "the cells and counts of each patient (table of the page)")
   for (dr in c("up", "down")) {
     side <- if (dr == "up") paste0("higher in ", tst) else paste0("lower in ", tst, " (higher in ", rf, ")")
-    put_sheet(wb, paste0("Top100_", dr, "_smiDE"), paste0(head_, " | top 100 genes ", side, " | smiDE applied (relaxed)"),
+    put_sheet(wb, paste0("Top100_", dr, "_smiDE"), paste0(head_, " | top 100 genes ", side, " | smiDE applied"),
               paste0("padj < ", enr_padj, " and log2FC ", if (dr == "up") ">= " else "<= ", if (dr == "up") enr_lfc else -enr_lfc, ", ranked by padj: the genes of the enrichment."),
-              rd(file.path(d, "smiDE_relaxed", paste0("top100_", dr, ".csv"))))
+              rd(file.path(d, "smiDE_applied", paste0("top100_", dr, ".csv"))))
     add(paste0("Top100_", dr, "_smiDE"), paste0("the top 100 genes ", side, " used for the enrichment"))
-    put_sheet(wb, paste0("GO_BP_", dr, "_smiDE"), paste0(head_, " | GO biological processes of the genes ", side, " | smiDE applied (relaxed)"),
+    put_sheet(wb, paste0("GO_BP_", dr, "_smiDE"), paste0(head_, " | GO biological processes of the genes ", side, " | smiDE applied"),
               paste0("Over-representation test (clusterProfiler enrichGO), background = genes tested; every term tested, sorted by padj (p.adjust). Plot: terms with p.adjust < ", enr_term_padj, "."),
-              rd(file.path(d, "smiDE_relaxed", paste0("enrichment_GO_BP_", dr, ".csv"))))
+              rd(file.path(d, "smiDE_applied", paste0("enrichment_GO_BP_", dr, ".csv"))))
     add(paste0("GO_BP_", dr, "_smiDE"), paste0("enrichment of GO biological processes, genes ", side))
-    gf <- file.path(d, "smiDE_relaxed", paste0("gsea_GO_BP_", dr, ".csv"))
+    gf <- file.path(d, "smiDE_applied", paste0("gsea_GO_BP_", dr, ".csv"))
     if (file.exists(gf)) {
-      put_sheet(wb, paste0("GSEA_GO_BP_", dr, "_smiDE"), paste0(head_, " | ranked GSEA, GO biological processes enriched in the genes ", side, " | smiDE applied (relaxed)"),
+      put_sheet(wb, paste0("GSEA_GO_BP_", dr, "_smiDE"), paste0(head_, " | ranked GSEA, GO biological processes enriched in the genes ", side, " | smiDE applied"),
                 paste0("Used because the top-100 list gave no enrichment (fewer than ", enr_min_genes, " genes, or no GO term with padj < ", enr_term_padj, "): all genes tested, ranked by the DESeq2 statistic (clusterProfiler gseGO); ",
                        if (dr == "up") "NES > 0" else "NES < 0", ". Count = leading-edge genes (core_enrichment). Sorted by padj (p.adjust)."), rd(gf))
       add(paste0("GSEA_GO_BP_", dr, "_smiDE"), paste0("ranked GSEA (used instead of the empty top-100 list), genes ", side))
@@ -933,7 +959,7 @@ for (i in seq_len(nrow(mains))) {
   openxlsx::worksheetOrder(wb) <- c(1, length(openxlsx::sheets(wb)) - 1, length(openxlsx::sheets(wb)), 2:(length(openxlsx::sheets(wb)) - 2))
   openxlsx::saveWorkbook(wb, f_out, overwrite = TRUE)
   all_files[[length(all_files) + 1]] <- data.table(part = part_lab[[a$part]], comparison = cl, analysis = ana_name, status = if (nrow(done)) "done" else r$status[1],
-    significant_smiDE_relaxed = r[filter == "smiDE_relaxed", n_significant][1], significant_without_smiDE = r[filter == "no_smiDE", n_significant][1],
+    significant_smiDE_applied = r[filter == "smiDE_applied", n_significant][1], significant_without_smiDE = r[filter == "no_smiDE", n_significant][1],
     file = substring(f_out, nchar(export_dir) + 2L))
 }
 
@@ -949,11 +975,11 @@ for (pp in c("1_Same_cell_state", "2_Same_celltype")) for (cmp in unique(mains[p
            if (nrow(z <- rd(file.path(d, v, "significant.csv")))) cbind(version = filters[[v]], tier = "significant", z),
            if (nrow(z <- rd(file.path(d, v, "suggestive.csv"))))  cbind(version = filters[[v]], tier = "suggestive", z)), fill = TRUE)), fill = TRUE)
     nm <- substr(safe_name(grp_short(a)), 1, 31); nm <- make.unique(c(used, nm), sep = "_")[length(used) + 1]; nm <- substr(nm, 1, 31); used <- c(used, nm)
-    put_sheet(wb, nm, paste0(cl, " | ", ana_name, " | significant and suggestive genes, smiDE applied (relaxed) and without smiDE"),
+    put_sheet(wb, nm, paste0(cl, " | ", ana_name, " | significant and suggestive genes, smiDE applied and without smiDE"),
               paste0("log2FC = ", m$test[1], " / ", m$ref[1], ". The full results of this analysis are in ", safe_name(ana_name), "__", cmp, ".xlsx."), x)
     r <- index_e[part == pp & comparison == cmp & group == a$group]
     ix[[i]] <- data.table(sheet = nm, analysis = ana_name, status = r$status[1],
-                          significant_smiDE_relaxed = r[filter == "smiDE_relaxed", n_significant][1], suggestive_smiDE_relaxed = r[filter == "smiDE_relaxed", n_suggestive][1],
+                          significant_smiDE_applied = r[filter == "smiDE_applied", n_significant][1], suggestive_smiDE_applied = r[filter == "smiDE_applied", n_suggestive][1],
                           significant_without_smiDE = r[filter == "no_smiDE", n_significant][1], suggestive_without_smiDE = r[filter == "no_smiDE", n_suggestive][1])
   }
   put_sheet(wb, "Index", paste0(cl, " | ", part_lab[[pp]], " | every analysis of this comparison"), "One sheet per analysis; the sheet names are short, the full names are here.", rbindlist(ix))
@@ -961,7 +987,7 @@ for (pp in c("1_Same_cell_state", "2_Same_celltype")) for (cmp in unique(mains[p
   f_out <- file.path(export_dir, pp, cmp, paste0("00_ALL_", if (pp == "1_Same_cell_state") "cell_states" else "cell_types", "__", cmp, ".xlsx"))
   openxlsx::saveWorkbook(wb, f_out, overwrite = TRUE)
   all_files[[length(all_files) + 1]] <- data.table(part = part_lab[[pp]], comparison = cl, analysis = "every analysis: significant and suggestive genes", status = "",
-                                                   significant_smiDE_relaxed = NA_integer_, significant_without_smiDE = NA_integer_, file = substring(f_out, nchar(export_dir) + 2L))
+                                                   significant_smiDE_applied = NA_integer_, significant_without_smiDE = NA_integer_, file = substring(f_out, nchar(export_dir) + 2L))
 }
 
 ## PART 3: one workbook per condition
@@ -969,7 +995,7 @@ r3_all <- index_e[part == "3_Within_condition"]
 for (k in unique(r3_all$cohort)) {
   r3 <- r3_all[cohort == k]; dir.create(file.path(export_dir, "3_Within_condition", k), recursive = TRUE, showWarnings = FALSE)
   wb <- openxlsx::createWorkbook()
-  put_sheet(wb, "Splits", paste0(k, " | PART 3: the random splits of the ", k, " patients"), "Group 1 vs Group 2, same relaxed settings; no real difference is expected.",
+  put_sheet(wb, "Splits", paste0(k, " | PART 3: the random splits of the ", k, " patients"), "Group 1 vs Group 2, same settings; no real difference is expected.",
             unique(r3[, .(combination, group_1, group_2)]))
   put_sheet(wb, "Summary", paste0(k, " | PART 3: every split, cell state and cell type"), "Significant genes should be about 0 and p < 0.05 about 5% or less.",
             r3[, .(combination, group_1, group_2, analysis = group, version = filters[filter], genes_tested = n_genes_tested, significant = n_significant, suggestive = n_suggestive,
@@ -981,25 +1007,25 @@ for (k in unique(r3_all$cohort)) {
   f_out <- file.path(export_dir, "3_Within_condition", k, paste0("Part3_", k, "_random_splits.xlsx"))
   openxlsx::saveWorkbook(wb, f_out, overwrite = TRUE)
   all_files[[length(all_files) + 1]] <- data.table(part = part_lab[["3_Within_condition"]], comparison = paste(k, "Group 1 vs Group 2"), analysis = "every split", status = "",
-                                                   significant_smiDE_relaxed = NA_integer_, significant_without_smiDE = NA_integer_, file = substring(f_out, nchar(export_dir) + 2L))
+                                                   significant_smiDE_applied = NA_integer_, significant_without_smiDE = NA_integer_, file = substring(f_out, nchar(export_dir) + 2L))
 }
 
 ## the summary workbook
 wb <- openxlsx::createWorkbook()
-put_sheet(wb, "Files", paste0(run_name, " | differential expression, relaxed settings: every Excel file"), paste0("Folder: ", export_dir), rbindlist(all_files, fill = TRUE))
+put_sheet(wb, "Files", paste0(run_name, " | differential expression, smiDE applied and without smiDE: every Excel file"), paste0("Folder: ", export_dir), rbindlist(all_files, fill = TRUE))
 put_sheet(wb, "All_analyses", paste0(run_name, " | every analysis and version (de_index.csv)"), "One row per analysis and version.",
           index_e[, c(list(part_name = part_lab[part], comparison_name = cmp_lab(comparison)), .SD)])
 if (file.exists(file.path(out_dir, "parameters.csv"))) put_sheet(wb, "Settings", paste0(run_name, " | the settings of the run"), "As written to parameters.csv.", rd(file.path(out_dir, "parameters.csv")))
 put_sheet(wb, "Enrichment_settings", paste0(run_name, " | the settings of the gene set enrichment"), "",
-          kv(results = "smiDE applied (relaxed) only", `genes up` = paste0("padj < ", enr_padj, " and log2FC >= ", enr_lfc, ", ranked by padj, top ", enr_top),
+          kv(results = "smiDE applied only", `genes up` = paste0("padj < ", enr_padj, " and log2FC >= ", enr_lfc, ", ranked by padj, top ", enr_top),
              `genes down` = paste0("padj < ", enr_padj, " and log2FC <= ", -enr_lfc, ", ranked by padj, top ", enr_top),
              `gene sets` = paste0("GO ", enr_ont, " (org.Hs.eg.db ", as.character(utils::packageVersion("org.Hs.eg.db")), "), terms with ", enr_gs_size[1], " to ", enr_gs_size[2], " genes of the background"),
              test = paste0("over-representation, clusterProfiler::enrichGO (clusterProfiler ", as.character(utils::packageVersion("clusterProfiler")), "), Benjamini-Hochberg"),
-             background = "every gene tested in that comparison with smiDE applied (relaxed)", `smallest list tested` = enr_min_genes,
+             background = "every gene tested in that comparison with smiDE applied", `smallest list tested` = enr_min_genes,
              `terms in the plot` = paste0("p.adjust < ", enr_term_padj, ", at most ", enr_n_show, "; if none, the ", enr_n_show, " smallest p-values, marked not significant"),
              `when the top-100 list gives no enrichment (fewer than 5 genes, or no GO term with padj < 0.05)` = paste0("ranked GSEA instead (clusterProfiler::gseGO, GO ", enr_ont, "): all genes tested ranked by the DESeq2 statistic, up = NES > 0, down = NES < 0; seed ", gsea_seed, "; at least ", gsea_min_genes, " genes tested")))
 openxlsx::saveWorkbook(wb, file.path(export_dir, "00_Summary_all_analyses.xlsx"), overwrite = TRUE)
-message("STEP 7 done. Enrichment in each <analysis>/smiDE_relaxed/ folder of ", out_dir, "\nExcel files in ", export_dir)
+message("STEP 7 done. Enrichment in each <analysis>/smiDE_applied/ folder of ", out_dir, "\nExcel files in ", export_dir)
 
 
 ## =============================================================================
@@ -1010,9 +1036,9 @@ message("STEP 7 done. Enrichment in each <analysis>/smiDE_relaxed/ folder of ", 
 ## Can be run on its own: select from the line "## ---- de-replot" to the end of the file and run it.
 ## ---- de-replot
 suppressPackageStartupMessages({ library(data.table); library(ggplot2) })
-if (!exists("script6_file"))    script6_file    <- "Combined_Control_and_AAA_Script6_DE_relaxed_smiDE_vs_without_smiDE_200counts.R"
-if (!exists("out_dir"))         out_dir         <- file.path(Sys.getenv("DE_OUT_DIR", "/Users/maryamuhabilausman/Desktop/ST_Quato/DE/Combined_Control_and_AAA"), "Relaxed_smiDE_vs_without_smiDE")   # <- change here: the results of STEPS 1-6
-if (!exists("filters"))         filters         <- c(smiDE_relaxed = "smiDE applied (relaxed)", no_smiDE = "without smiDE", smiDE_strict = "smiDE applied (strict, rule of Script5)")
+if (!exists("script6_file"))    script6_file    <- "Combined_Control_TAA_and_AAA_Script6_DE_smiDE_applied_and_without_smiDE_200counts.R"
+if (!exists("out_dir"))         out_dir         <- Sys.getenv("DE_RESULTS_DIR", "/Users/maryamuhabilausman/Desktop/ST_Quato/DE/Combined_200/version2")   # <- change here: the results of STEPS 1-6
+if (!exists("filters"))         filters         <- c(smiDE_applied = "smiDE applied", no_smiDE = "without smiDE", smiDE_strict = "smiDE applied (earlier rule, Script5)")
 if (!exists("padj_cut"))        padj_cut        <- 0.05
 if (!exists("padj_suggestive")) padj_suggestive <- 0.10
 if (!exists("p_nominal"))       p_nominal       <- 0.05
@@ -1035,8 +1061,8 @@ for (i in seq_len(nrow(an_r))) {
   f_all <- file.path(d, "all_genes.csv"); f_st <- file.path(d, "samples.csv")
   if (!file.exists(f_all) || !file.exists(f_st)) { message("  missing all_genes.csv or samples.csv: ", a$dir); next }
   ag <- fread(f_all); st <- fread(f_st)
-  ag[, smiDE_relaxed := !is.na(smiDE_relaxed) & as.logical(smiDE_relaxed)]
-  tabs <- list(smiDE_relaxed = if (any(ag$smiDE_relaxed)) copy(ag[smiDE_relaxed == TRUE])[, padj := padj_smiDE_relaxed] else NULL,
+  ag[, smiDE_applied := !is.na(smiDE_applied) & as.logical(smiDE_applied)]
+  tabs <- list(smiDE_applied = if (any(ag$smiDE_applied)) copy(ag[smiDE_applied == TRUE])[, padj := padj_smiDE_applied] else NULL,
                no_smiDE = copy(ag)[, padj := padj_no_smiDE])
   inc <- st[included == TRUE]
   sub0 <- sprintf("pseudobulk DESeq2, one sample = one patient | %d %s vs %d %s patients | %s vs %s cells | same fit in both panels",
